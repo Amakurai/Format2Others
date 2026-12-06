@@ -1,5 +1,7 @@
 # Format2Others
 
+[![CI](https://github.com/Amakurai/Format2Others/actions/workflows/ci.yml/badge.svg)](https://github.com/Amakurai/Format2Others/actions/workflows/ci.yml)
+
 **现代 C++20 + FFmpeg 6.1 底层 C API + Qt 6 (Qt Quick / QML)** 跨平台音视频格式转换与音频提取工作台。
 
 全量音视频管线直接基于 `libavformat` / `libavcodec` / `libavfilter` / `libswscale` / `libswresample` 自主封装（**零命令行子进程调用**），采用 **RAII 零泄漏资源管理**、**多线程并发调度池** 与 **MVVM 响应式原生界面**（桌面双栏 + 移动窄屏自适应）。

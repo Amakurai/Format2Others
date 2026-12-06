@@ -1,0 +1,116 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test-release:
+    name: Linux Release (Core + CLI + Qt 6 GUI)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install FFmpeg 6.1, Qt 6, and C++ dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build g++ pkg-config \
+            ffmpeg libavformat-dev libavcodec-dev libavcodec-extra \
+            libavfilter-dev libswresample-dev libswscale-dev libavutil-dev \
+            qt6-base-dev qt6-declarative-dev \
+            qml6-module-qtquick qml6-module-qtquick-window \
+            qml6-module-qtquick-controls qml6-module-qtquick-layouts \
+            qml6-module-qtquick-dialogs qml6-module-qtquick-templates \
+            qml6-module-qtqml qml6-module-qtqml-models \
+            qml6-module-qtqml-workerscript qml6-module-qtcore \
+            qt6-qpa-plugins qt6-svg-dev \
+            libgtest-dev nlohmann-json3-dev libspdlog-dev \
+            xvfb fonts-wqy-zenhei
+
+      - name: Configure (Release preset)
+        run: cmake --preset release
+
+      - name: Build (Core + CLI + Qt 6 GUI + Tests)
+        run: cmake --build --preset release -j"$(nproc)"
+
+      - name: Run GoogleTest suite
+        run: ctest --preset release --output-on-failure
+
+      - name: Run f2o-cli end-to-end smoke test
+        run: |
+          set -euo pipefail
+          ./build/release/cli/f2o-cli capabilities
+          ./build/release/cli/f2o-cli presets
+          ./build/release/cli/f2o-cli convert /tmp/f2o_gtest_fixtures/sample_h264_aac.mkv -o /tmp/ci_remux.mp4
+          ./build/release/cli/f2o-cli convert /tmp/f2o_gtest_fixtures/sample_h264_aac.mp4 -o /tmp/ci_song.mp3 \
+            --mode video2audio --abitrate 320 --cover-time 1.5 --title "CI Track" --artist "Format2Others"
+          ./build/release/cli/f2o-cli probe /tmp/ci_song.mp3
+
+      - name: Run Qt 6 GUI headless Xvfb smoke test
+        run: |
+          set -euo pipefail
+          mkdir -p ci-artifacts
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x800x24" \
+            ./build/release/app/Format2Others --smoke-test --width 1280 --height 800 \
+            --load /tmp/f2o_gtest_fixtures/sample_h264_aac.mkv \
+            --load /tmp/f2o_gtest_fixtures/sample_audio.wav \
+            --screenshot ci-artifacts/desktop_ui.png
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 440x860x24" \
+            ./build/release/app/Format2Others --smoke-test --width 420 --height 840 --mobile-tab 2 \
+            --load /tmp/ci_song.mp3 \
+            --screenshot ci-artifacts/mobile_meta_ui.png
+
+      - name: Upload Linux binaries & GUI smoke screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: Format2Others-linux-x86_64
+          retention-days: 14
+          path: |
+            build/release/app/Format2Others
+            build/release/cli/f2o-cli
+            ci-artifacts/desktop_ui.png
+            ci-artifacts/mobile_meta_ui.png
+
+  asan-ubsan-memory-check:
+    name: Linux ASan + LSan + UBSan (Zero-Leak Check)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install FFmpeg 6.1 and C++ core test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build g++ pkg-config \
+            ffmpeg libavformat-dev libavcodec-dev libavcodec-extra \
+            libavfilter-dev libswresample-dev libswscale-dev libavutil-dev \
+            libgtest-dev nlohmann-json3-dev libspdlog-dev
+
+      - name: Configure (ASan + UBSan preset)
+        run: cmake --preset asan-ubsan
+
+      - name: Build (Core + CLI + Tests with Sanitizers)
+        run: cmake --build --preset asan-ubsan -j"$(nproc)"
+
+      - name: Run full test suite under ASan + LSan + UBSan
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: ctest --preset asan-ubsan --output-on-failure
