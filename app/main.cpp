@@ -2,6 +2,7 @@
 #include <QCommandLineParser>
 #include <QFont>
 #include <QGuiApplication>
+#include <QIcon>
 #include <QImage>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -18,12 +19,12 @@ int main(int argc, char* argv[]) {
     app.setOrganizationName(QStringLiteral("Amakurai"));
     app.setApplicationName(QStringLiteral("Format2Others"));
     app.setApplicationVersion(QStringLiteral("1.0.0"));
+    app.setWindowIcon(QIcon(QStringLiteral(":/Format2OthersUI/resources/app_icon.png")));
 
-    // Use Basic style so custom QML dark/light studio tokens render consistently across platforms
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
     QFont defaultFont = app.font();
-    defaultFont.setFamily(QStringLiteral("WenQuanYi Zen Hei"));
+    defaultFont.setFamily(QStringLiteral("Noto Sans CJK SC"));
     defaultFont.setPointSize(10);
     app.setFont(defaultFont);
 
@@ -47,10 +48,18 @@ int main(int argc, char* argv[]) {
     QCommandLineOption tabOpt(QStringLiteral("mobile-tab"),
                               QStringLiteral("Initial mobile navigation tab (0/1/2)"),
                               QStringLiteral("idx"), QStringLiteral("0"));
-    parser.addOptions({smokeOpt, shotOpt, widthOpt, heightOpt, loadOpt, tabOpt});
+    QCommandLineOption inspectorTabOpt(QStringLiteral("inspector-tab"),
+                                       QStringLiteral("Initial desktop inspector tab (0/1/2)"),
+                                       QStringLiteral("idx"), QStringLiteral("0"));
+    QCommandLineOption darkOpt(QStringLiteral("dark"),
+                               QStringLiteral("Start in warm dark theme"));
+    parser.addOptions({smokeOpt, shotOpt, widthOpt, heightOpt, loadOpt, tabOpt, inspectorTabOpt, darkOpt});
     parser.process(app);
 
     f2o::ui::AppController controller;
+    if (parser.isSet(darkOpt)) {
+        controller.setDarkTheme(true);
+    }
 
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("cover"), new f2o::ui::CoverImageProvider());
@@ -61,6 +70,8 @@ int main(int argc, char* argv[]) {
                                              parser.value(heightOpt).toInt());
     engine.rootContext()->setContextProperty(QStringLiteral("initialMobileTab"),
                                              parser.value(tabOpt).toInt());
+    engine.rootContext()->setContextProperty(QStringLiteral("initialInspectorTab"),
+                                             parser.value(inspectorTabOpt).toInt());
 
     bool qmlFailed = false;
     QObject::connect(
@@ -86,7 +97,7 @@ int main(int argc, char* argv[]) {
     if (parser.isSet(smokeOpt)) {
         auto* win = qobject_cast<QQuickWindow*>(engine.rootObjects().constFirst());
         const QString shotPath = parser.value(shotOpt);
-        QTimer::singleShot(900, &app, [win, shotPath]() {
+        QTimer::singleShot(1100, &app, [win, shotPath]() {
             if (win != nullptr && !shotPath.isEmpty()) {
                 QImage img = win->grabWindow();
                 if (!img.isNull()) {

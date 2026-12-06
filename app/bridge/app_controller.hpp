@@ -28,10 +28,14 @@ class AppController : public QObject {
     Q_PROPERTY(int maxConcurrency READ maxConcurrency WRITE setMaxConcurrency NOTIFY maxConcurrencyChanged)
     Q_PROPERTY(int hardwareThreads READ hardwareThreads CONSTANT)
     Q_PROPERTY(QString outputDirectory READ outputDirectory NOTIFY outputDirectoryChanged)
+    Q_PROPERTY(bool saveToSourceFolder READ saveToSourceFolder WRITE setSaveToSourceFolder NOTIFY outputDirectoryChanged)
     Q_PROPERTY(bool darkTheme READ darkTheme WRITE setDarkTheme NOTIFY darkThemeChanged)
     Q_PROPERTY(int totalCount READ totalCount NOTIFY countsChanged)
+    Q_PROPERTY(int readyCount READ readyCount NOTIFY countsChanged)
     Q_PROPERTY(int activeCount READ activeCount NOTIFY countsChanged)
     Q_PROPERTY(int completedCount READ completedCount NOTIFY countsChanged)
+    Q_PROPERTY(double overallProgress READ overallProgress NOTIFY overallProgressChanged)
+    Q_PROPERTY(QString queueSummaryText READ queueSummaryText NOTIFY countsChanged)
     Q_PROPERTY(QString statusBanner READ statusBanner NOTIFY statusBannerChanged)
 
 public:
@@ -56,21 +60,30 @@ public:
     int hardwareThreads() const;
 
     QString outputDirectory() const;
+    bool saveToSourceFolder() const { return save_to_source_folder_; }
+    void setSaveToSourceFolder(bool enabled);
+
     bool darkTheme() const { return dark_theme_; }
     void setDarkTheme(bool dark);
 
     int totalCount() const { return model_.count(); }
+    int readyCount() const;
     int activeCount() const;
     int completedCount() const;
+    double overallProgress() const;
+    QString queueSummaryText() const;
     QString statusBanner() const { return status_banner_; }
 
     Q_INVOKABLE void addFileUrls(const QList<QUrl>& urls);
     Q_INVOKABLE void addLocalPaths(const QStringList& paths);
     Q_INVOKABLE void setOutputDirectoryUrl(const QUrl& url);
     Q_INVOKABLE void applyPreset(const QString& presetId, bool applyToAll = false);
+    Q_INVOKABLE void applySelectedConfigToAll();
+    Q_INVOKABLE void restoreSmartRemuxForSelected();
     Q_INVOKABLE void updateSelectedOptions(const QVariantMap& patch, bool applyToAll = false);
     Q_INVOKABLE void updateSelectedMetadata(const QVariantMap& meta);
     Q_INVOKABLE void setSelectedExternalCoverUrl(const QUrl& url);
+    Q_INVOKABLE void selectAdjacentTask(int delta);
 
     Q_INVOKABLE void startAll();
     Q_INVOKABLE void startTask(int index);
@@ -91,7 +104,12 @@ signals:
     void outputDirectoryChanged();
     void darkThemeChanged();
     void countsChanged();
+    void overallProgressChanged();
     void statusBannerChanged();
+    void toastTriggered(const QString& title,
+                        const QString& detail,
+                        const QString& kind,
+                        int taskIndex);
 
 private:
     void replanRow(int row);
@@ -103,10 +121,11 @@ private:
     TaskListModel model_;
     f2o::TaskScheduler scheduler_;
     std::filesystem::path output_dir_;
+    bool save_to_source_folder_ = true;
     std::uint64_t next_ui_id_ = 1;
     int selected_index_ = -1;
     int current_mode_ = 0;  // 0=VideoToVideo, 1=AudioToAudio, 2=VideoToAudio
-    bool dark_theme_ = true;
+    bool dark_theme_ = false;  // Warm Apple Light Theme by default
     QString status_banner_;
 };
 

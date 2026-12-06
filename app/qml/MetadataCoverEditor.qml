@@ -3,20 +3,16 @@ import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
 
-Rectangle {
+ColumnLayout {
     id: root
     required property var theme
     required property var task
 
     property int previewRev: 0
-    readonly property bool isEditable: task.valid && task.editable
+    readonly property bool isEditable: Boolean(task.valid && task.editable)
     readonly property double durSec: Math.max(0.1, task.durationSec || 0.1)
 
-    color: theme.surface
-    radius: theme.radiusLg
-    border.color: theme.border
-    border.width: 1
-    implicitHeight: contentCol.implicitHeight + 24
+    spacing: 20
 
     FileDialog {
         id: coverFileDialog
@@ -28,63 +24,40 @@ Rectangle {
         }
     }
 
+    // ---------------- Section 1: Cover Art & Video Frame Scrubber ----------------
     ColumnLayout {
-        id: contentCol
-        anchors.fill: parent
-        anchors.margins: 12
+        Layout.fillWidth: true
         spacing: 12
 
         RowLayout {
             Layout.fillWidth: true
             Text {
-                text: "音频元数据与封面管理"
+                text: "专辑封面与视频抽帧"
                 color: theme.textPrimary
                 font.pixelSize: 13
                 font.weight: Font.DemiBold
                 Layout.fillWidth: true
             }
-            CheckBox {
-                enabled: root.isEditable
-                checked: Boolean(task.preserveMetadata)
-                text: "保留源标签"
-                indicator: Rectangle {
-                    implicitWidth: 16; implicitHeight: 16
-                    x: parent.leftPadding
-                    y: parent.height / 2 - height / 2
-                    radius: 4
-                    color: parent.checked ? theme.accent : theme.surfaceAlt
-                    border.color: parent.checked ? theme.accent : theme.borderStrong
-                    Text {
-                        anchors.centerIn: parent
-                        visible: parent.parent.checked
-                        text: "✓"
-                        color: "#FFFFFF"
-                        font.pixelSize: 11
-                        font.bold: true
-                    }
-                }
-                contentItem: Text {
-                    text: parent.text
-                    color: theme.textSecondary
-                    font.pixelSize: 11
-                    leftPadding: parent.indicator.width + 6
-                    verticalAlignment: Text.AlignVCenter
-                }
-                onToggled: f2oApp.updateSelectedOptions({ preserveMetadata: checked }, false)
+            Text {
+                text: task.coverMode === 1 ? "实时抽帧"
+                    : task.coverMode === 0 ? "沿用原封面"
+                    : task.coverMode === 2 ? "自定义图片" : "不嵌入"
+                color: theme.textMuted
+                font.pixelSize: 11
             }
         }
 
-        // Cover art mode selector + live preview
         RowLayout {
             Layout.fillWidth: true
-            spacing: 12
+            spacing: 16
 
             Rectangle {
-                Layout.preferredWidth: 112
-                Layout.preferredHeight: 112
+                Layout.preferredWidth: 128
+                Layout.preferredHeight: 128
                 radius: theme.radiusMd
                 color: theme.surfaceAlt
-                border.color: theme.border
+                border.color: theme.borderStrong
+                border.width: 1
                 clip: true
 
                 Image {
@@ -92,6 +65,7 @@ Rectangle {
                     anchors.fill: parent
                     fillMode: Image.PreserveAspectCrop
                     cache: false
+                    asynchronous: true
                     source: task.valid
                             ? f2oApp.buildCoverPreviewUrl(task.index,
                                                           task.coverFrameTimeSec || 0,
@@ -99,18 +73,28 @@ Rectangle {
                             : ""
                 }
 
-                Text {
+                ColumnLayout {
                     anchors.centerIn: parent
                     visible: coverPreview.source.toString().length === 0
-                    text: task.coverMode === 3 ? "不嵌入封面" : "无封面预览"
-                    color: theme.textMuted
-                    font.pixelSize: 11
+                    spacing: 6
+                    StudioIcon {
+                        Layout.alignment: Qt.AlignHCenter
+                        width: 24; height: 24
+                        name: "disc"
+                        color: theme.textMuted
+                    }
+                    Text {
+                        Layout.alignment: Qt.AlignHCenter
+                        text: task.coverMode === 3 ? "不嵌入封面" : "暂无封面"
+                        color: theme.textMuted
+                        font.pixelSize: 11
+                    }
                 }
             }
 
             ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 6
+                spacing: 10
 
                 Text { text: "封面来源"; color: theme.textSecondary; font.pixelSize: 11 }
 
@@ -129,18 +113,18 @@ Rectangle {
                         delegate: Rectangle {
                             required property var modelData
                             readonly property bool selected: task.coverMode === modelData.mode
-                            height: 26
-                            width: lbl.implicitWidth + 16
-                            radius: theme.radiusSm
+                            height: 30
+                            width: lbl.implicitWidth + 18
+                            radius: 15
                             opacity: modelData.enabled ? 1.0 : 0.4
-                            color: selected ? theme.accentSoft : theme.surfaceAlt
-                            border.color: selected ? theme.accent : theme.border
+                            color: selected ? theme.inkPill : theme.surfaceAlt
+                            border.color: selected ? theme.inkPill : theme.border
 
                             Text {
                                 id: lbl
                                 anchors.centerIn: parent
                                 text: modelData.label
-                                color: selected ? theme.accent : theme.textPrimary
+                                color: selected ? theme.inkPillText : theme.textPrimary
                                 font.pixelSize: 11
                                 font.weight: selected ? Font.DemiBold : Font.Normal
                             }
@@ -162,11 +146,10 @@ Rectangle {
                     }
                 }
 
-                // Frame extraction timestamp slider
                 ColumnLayout {
-                    visible: task.coverMode === 1 && task.hasVideo
+                    visible: Boolean(task.coverMode === 1 && task.hasVideo)
                     Layout.fillWidth: true
-                    spacing: 2
+                    spacing: 3
 
                     RowLayout {
                         Layout.fillWidth: true
@@ -174,12 +157,14 @@ Rectangle {
                         Text {
                             text: (task.coverFrameTimeSec || 0).toFixed(1) + "s / " + root.durSec.toFixed(1) + "s"
                             color: theme.accent
+                            font.family: theme.fontMono
                             font.pixelSize: 11
+                            font.weight: Font.Medium
                         }
                     }
 
-                    Slider {
-                        id: frameSlider
+                    StudioSlider {
+                        theme: root.theme
                         enabled: root.isEditable
                         Layout.fillWidth: true
                         from: 0.0
@@ -194,22 +179,58 @@ Rectangle {
                         }
                     }
                 }
+
+                Text {
+                    visible: !(task.coverMode === 1 && task.hasVideo)
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: "自动封装为 MP3 (ID3v2) / M4A / MP4 / FLAC 标准封面流，播放器原生显示"
+                    color: theme.textMuted
+                    font.pixelSize: 11
+                }
+            }
+        }
+    }
+
+    Rectangle { Layout.fillWidth: true; height: 1; color: theme.border }
+
+    // ---------------- Section 2: Metadata Tags ----------------
+    ColumnLayout {
+        Layout.fillWidth: true
+        spacing: 12
+
+        RowLayout {
+            Layout.fillWidth: true
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+                Text { Layout.fillWidth: true; text: "音频与媒体标签"; color: theme.textPrimary; font.pixelSize: 13; font.weight: Font.DemiBold }
+                Text { Layout.fillWidth: true; text: "跨容器保留并覆写 ID3 / Vorbis / MP4 元数据"; color: theme.textMuted; font.pixelSize: 11 }
+            }
+            RowLayout {
+                spacing: 8
+                Text { text: "保留源标签"; color: theme.textSecondary; font.pixelSize: 11 }
+                StudioSwitch {
+                    theme: root.theme
+                    enabled: root.isEditable
+                    checked: Boolean(task.preserveMetadata)
+                    onToggled: function(st) { f2oApp.updateSelectedOptions({ preserveMetadata: st }, false) }
+                }
             }
         }
 
-        // Metadata fields grid
         GridLayout {
             Layout.fillWidth: true
             columns: 2
-            columnSpacing: 8
-            rowSpacing: 8
+            columnSpacing: 12
+            rowSpacing: 12
 
             Repeater {
                 model: [
                     { key: "title", label: "标题 (Title)", prop: "metaTitle" },
                     { key: "artist", label: "艺术家 (Artist)", prop: "metaArtist" },
                     { key: "album", label: "专辑 (Album)", prop: "metaAlbum" },
-                    { key: "date", label: "年份 (Date)", prop: "metaDate" },
+                    { key: "date", label: "发行年份 (Date)", prop: "metaDate" },
                     { key: "genre", label: "流派 (Genre)", prop: "metaGenre" },
                     { key: "track", label: "音轨号 (Track)", prop: "metaTrack" }
                 ]
@@ -217,18 +238,20 @@ Rectangle {
                 delegate: ColumnLayout {
                     required property var modelData
                     Layout.fillWidth: true
-                    spacing: 3
+                    spacing: 4
 
                     Text {
                         text: modelData.label
-                        color: theme.textMuted
+                        color: theme.textSecondary
                         font.pixelSize: 11
                     }
                     TextField {
                         id: metaField
                         enabled: root.isEditable
                         Layout.fillWidth: true
-                        implicitHeight: 30
+                        implicitHeight: 36
+                        leftPadding: 10
+                        rightPadding: 10
                         text: task[modelData.prop] || ""
                         placeholderText: "保持默认"
                         placeholderTextColor: theme.textMuted
@@ -236,6 +259,7 @@ Rectangle {
                         font.pixelSize: 12
                         background: Rectangle {
                             color: theme.surfaceAlt
+                            border.width: 1
                             border.color: metaField.activeFocus ? theme.accent : theme.border
                             radius: theme.radiusSm
                         }

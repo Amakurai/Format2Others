@@ -167,6 +167,9 @@ struct ExecutionPlan {
     bool embed_cover = false;
     bool supports_cover = false;
     bool is_pure_remux = false;
+    bool can_restore_remux = false;
+    std::string remux_reason;
+    std::uint64_t estimated_output_bytes = 0;
 
     std::string summary;
     std::vector<std::string> warnings;

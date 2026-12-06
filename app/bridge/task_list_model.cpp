@@ -1,6 +1,7 @@
 #include "bridge/task_list_model.hpp"
 
 #include <QFileInfo>
+#include <algorithm>
 #include <cmath>
 
 namespace f2o::ui {
@@ -22,7 +23,7 @@ QString ui_state_key(UiItemState s) {
 
 QString ui_state_label(UiItemState s) {
     switch (s) {
-        case UiItemState::Ready: return QStringLiteral("待转换");
+        case UiItemState::Ready: return QStringLiteral("就绪");
         case UiItemState::Queued: return QStringLiteral("排队中");
         case UiItemState::Planning: return QStringLiteral("分析中");
         case UiItemState::Running: return QStringLiteral("转换中");
@@ -30,7 +31,7 @@ QString ui_state_label(UiItemState s) {
         case UiItemState::Failed: return QStringLiteral("失败");
         case UiItemState::Canceled: return QStringLiteral("已取消");
     }
-    return QStringLiteral("待转换");
+    return QStringLiteral("就绪");
 }
 
 QString build_media_summary(const f2o::MediaInfo& m) {
@@ -43,13 +44,9 @@ QString build_media_summary(const f2o::MediaInfo& m) {
     }
     if (m.has_audio()) {
         const double khz = static_cast<double>(m.audio->sample_rate) / 1000.0;
-        parts << QStringLiteral("%1 %2kHz %3ch")
+        parts << QStringLiteral("%1 %2kHz")
                      .arg(QString::fromStdString(m.audio->codec_name).toUpper())
-                     .arg(QString::number(khz, 'f', 1))
-                     .arg(m.audio->channels);
-    }
-    if (m.duration_sec > 0.0) {
-        parts << TaskListModel::formatDuration(m.duration_sec);
+                     .arg(QString::number(khz, 'f', 1));
     }
     return parts.join(QStringLiteral(" · "));
 }
@@ -61,6 +58,12 @@ TaskListModel::TaskListModel(QObject* parent) : QAbstractListModel(parent) {}
 int TaskListModel::rowCount(const QModelIndex& parent) const {
     if (parent.isValid()) return 0;
     return items_.size();
+}
+
+QString TaskListModel::encodePathBase64Url(const std::filesystem::path& p) {
+    const QByteArray utf8 = QString::fromStdString(p.string()).toUtf8();
+    return QString::fromLatin1(
+        utf8.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
 }
 
 QVariant TaskListModel::data(const QModelIndex& index, int role) const {
@@ -77,18 +80,40 @@ QVariant TaskListModel::data(const QModelIndex& index, int role) const {
             return QString::fromStdString(it.input_path.string());
         case OutputPathRole:
             return QString::fromStdString(it.output_path.string());
+        case OutputFileNameRole:
+            return QString::fromStdString(it.output_path.filename().string());
         case MediaSummaryRole:
             return build_media_summary(it.media);
         case DurationSecRole:
             return it.media.duration_sec;
+        case DurationTextRole:
+            return formatDuration(it.media.duration_sec);
         case HasVideoRole:
             return it.media.has_video();
         case HasAudioRole:
             return it.media.has_audio();
         case HasEmbeddedCoverRole:
             return it.media.has_attached_cover;
+        case ThumbnailUrlRole: {
+            if (it.media.has_video()) {
+                const auto ts_ms = static_cast<qint64>(std::max(0.0, it.media.duration_sec * 0.15) * 1000.0);
+                return QStringLiteral("image://cover/frame/0/%1/%2")
+                    .arg(ts_ms)
+                    .arg(encodePathBase64Url(it.input_path));
+            }
+            if (it.media.has_attached_cover) {
+                return QStringLiteral("image://cover/embedded/0/0/%1")
+                    .arg(encodePathBase64Url(it.input_path));
+            }
+            return QString();
+        }
         case InputSizeTextRole:
             return formatBytes(it.media.file_size_bytes);
+        case EstimatedSizeTextRole:
+            if (it.plan.has_value() && it.plan->estimated_output_bytes > 0) {
+                return QStringLiteral("约 ") + formatBytes(it.plan->estimated_output_bytes);
+            }
+            return QString();
         case ModeRole:
             return static_cast<int>(it.options.mode);
         case TargetContainerRole:
@@ -98,6 +123,10 @@ QVariant TaskListModel::data(const QModelIndex& index, int role) const {
                 return QString::fromStdString(it.plan->summary);
             }
             return QString::fromStdString(it.plan_error);
+        case RemuxReasonRole:
+            return it.plan.has_value() ? QString::fromStdString(it.plan->remux_reason) : QString();
+        case CanRestoreRemuxRole:
+            return it.plan.has_value() && it.plan->can_restore_remux;
         case IsRemuxRole:
             return it.plan.has_value() && it.plan->is_pure_remux;
         case PlanValidRole:
@@ -139,6 +168,11 @@ QVariant TaskListModel::data(const QModelIndex& index, int role) const {
                       static_cast<double>(it.stats->input_bytes)) /
                      static_cast<double>(it.stats->input_bytes)) *
                     100.0;
+                if (diff_pct <= -1.0) {
+                    return QStringLiteral("省 %1% · %2s")
+                        .arg(QString::number(std::abs(diff_pct), 'f', 0))
+                        .arg(QString::number(it.stats->elapsed_sec, 'f', 2));
+                }
                 const QString sign = diff_pct > 0.0 ? QStringLiteral("+") : QString();
                 return QStringLiteral("%1%2% · %3s")
                     .arg(sign)
@@ -161,15 +195,21 @@ QHash<int, QByteArray> TaskListModel::roleNames() const {
         {FileNameRole, "fileName"},
         {InputPathRole, "inputPath"},
         {OutputPathRole, "outputPath"},
+        {OutputFileNameRole, "outputFileName"},
         {MediaSummaryRole, "mediaSummary"},
         {DurationSecRole, "durationSec"},
+        {DurationTextRole, "durationText"},
         {HasVideoRole, "hasVideo"},
         {HasAudioRole, "hasAudio"},
         {HasEmbeddedCoverRole, "hasEmbeddedCover"},
+        {ThumbnailUrlRole, "thumbnailUrl"},
         {InputSizeTextRole, "inputSizeText"},
+        {EstimatedSizeTextRole, "estimatedSizeText"},
         {ModeRole, "convertMode"},
         {TargetContainerRole, "targetContainer"},
         {PlanSummaryRole, "planSummary"},
+        {RemuxReasonRole, "remuxReason"},
+        {CanRestoreRemuxRole, "canRestoreRemux"},
         {IsRemuxRole, "isRemux"},
         {PlanValidRole, "planValid"},
         {StateRole, "taskState"},

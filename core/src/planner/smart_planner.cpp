@@ -435,6 +435,108 @@ Result<ExecutionPlan> SmartPlanner::plan(const MediaInfo& media,
     plan.is_pure_remux = (plan.video_action != StreamAction::Transcode) &&
                          (plan.audio_action != StreamAction::Transcode);
 
+    // Explain why Smart Remux was not triggered & whether one-click restore is possible
+    if (!plan.is_pure_remux) {
+        const bool v_compat =
+            !media.has_video() || audio_only_target ||
+            is_video_codec_compatible(plan.target_container, media.video->codec_id);
+        const bool a_compat =
+            !media.has_audio() || options.strip_audio ||
+            is_audio_codec_compatible(plan.target_container, media.audio->codec_id);
+        plan.can_restore_remux = v_compat && a_compat;
+
+        if (!v_compat && media.has_video() && !audio_only_target) {
+            plan.remux_reason = "源视频编码 (" + media.video->codec_name + ") 不被 " +
+                                plan.target_container + " 容器原生支持，需重新编码";
+        } else if (!a_compat && media.has_audio() && !options.strip_audio) {
+            plan.remux_reason = "源音频编码 (" + media.audio->codec_name + ") 不被 " +
+                                plan.target_container + " 容器原生支持，需重新编码";
+        } else if (!options.smart_remux) {
+            plan.remux_reason = "已关闭「智能无损直通」开关";
+        } else if (options.quality_mode == QualityControlMode::TargetFileSize) {
+            plan.remux_reason = "已启用按目标体积压缩，需重新编码以精准控码";
+        } else if (options.quality_mode == QualityControlMode::TargetBitrate) {
+            plan.remux_reason = "已指定目标视频码率，需重新编码";
+        } else if (options.width > 0 || options.height > 0 || options.fps > 0.0) {
+            plan.remux_reason = "已调整画面分辨率或帧率，需重新编码";
+        } else if (options.normalize_loudness || options.sample_rate > 0 || options.channels > 0) {
+            plan.remux_reason = "已启用音频重采样、声道转换或响度标准化";
+        } else {
+            plan.remux_reason = "已手动指定不同编解码器，将执行转码";
+        }
+    }
+
+    // Estimate output file size for user preview
+    const double dur_ratio =
+        (src_dur > 0.1 && plan.effective_duration_sec > 0.0)
+            ? std::clamp(plan.effective_duration_sec / src_dur, 0.01, 1.0)
+            : 1.0;
+    if (options.quality_mode == QualityControlMode::TargetFileSize &&
+        options.target_size_bytes > 0) {
+        plan.estimated_output_bytes = options.target_size_bytes;
+    } else if (plan.is_pure_remux) {
+        if (plan.video_action == StreamAction::Copy && plan.audio_action == StreamAction::Copy) {
+            plan.estimated_output_bytes =
+                static_cast<std::uint64_t>(static_cast<double>(media.file_size_bytes) * dur_ratio);
+        } else if (plan.audio_action == StreamAction::Copy && media.has_audio()) {
+            const double abps = media.audio->bitrate_bps > 0 ? static_cast<double>(media.audio->bitrate_bps)
+                                                             : 160000.0;
+            plan.estimated_output_bytes =
+                static_cast<std::uint64_t>((abps / 8.0) * plan.effective_duration_sec * 1.02);
+        } else if (plan.video_action == StreamAction::Copy && media.has_video()) {
+            const double vbps = media.video->bitrate_bps > 0
+                                    ? static_cast<double>(media.video->bitrate_bps)
+                                    : std::max(500000.0, static_cast<double>(media.overall_bitrate_bps) * 0.88);
+            plan.estimated_output_bytes =
+                static_cast<std::uint64_t>((vbps / 8.0) * plan.effective_duration_sec * 1.02);
+        }
+    } else {
+        double est_bps = 0.0;
+        if (plan.video_action == StreamAction::Copy && media.has_video()) {
+            est_bps += media.video->bitrate_bps > 0 ? static_cast<double>(media.video->bitrate_bps)
+                                                    : static_cast<double>(media.overall_bitrate_bps) * 0.85;
+        } else if (plan.video_action == StreamAction::Transcode && media.has_video()) {
+            if (plan.planned_video_bitrate_bps > 0) {
+                est_bps += static_cast<double>(plan.planned_video_bitrate_bps);
+            } else {
+                const double base_v = media.video->bitrate_bps > 0
+                                          ? static_cast<double>(media.video->bitrate_bps)
+                                          : std::max(800000.0, static_cast<double>(media.overall_bitrate_bps) * 0.85);
+                const double crf_factor = std::pow(2.0, (22.0 - static_cast<double>(options.crf)) / 6.0);
+                const double codec_factor =
+                    (plan.resolved_video_encoder.find("265") != std::string::npos ||
+                     plan.resolved_video_encoder.find("vp9") != std::string::npos)
+                        ? 0.68
+                        : 1.0;
+                double scale_factor = 1.0;
+                if (options.height > 0 && media.video->height > 0 && options.height < media.video->height) {
+                    const double r = static_cast<double>(options.height) / static_cast<double>(media.video->height);
+                    scale_factor = std::clamp(r * r, 0.15, 1.0);
+                }
+                est_bps += std::max(120000.0, base_v * crf_factor * codec_factor * scale_factor);
+            }
+        }
+        if (plan.audio_action == StreamAction::Copy && media.has_audio()) {
+            est_bps += media.audio->bitrate_bps > 0 ? static_cast<double>(media.audio->bitrate_bps) : 160000.0;
+        } else if (plan.audio_action == StreamAction::Transcode) {
+            if (plan.resolved_audio_encoder == "pcm_s16le") {
+                const int sr = options.sample_rate > 0 ? options.sample_rate
+                                                       : (media.has_audio() ? media.audio->sample_rate : 44100);
+                const int ch = options.channels > 0 ? options.channels
+                                                    : (media.has_audio() ? media.audio->channels : 2);
+                est_bps += static_cast<double>(sr) * static_cast<double>(ch) * 16.0;
+            } else if (plan.resolved_audio_encoder == "flac" || plan.resolved_audio_encoder == "alac") {
+                est_bps += 850000.0;
+            } else {
+                est_bps += static_cast<double>(plan.planned_audio_bitrate_bps > 0
+                                                   ? plan.planned_audio_bitrate_bps
+                                                   : 192000);
+            }
+        }
+        plan.estimated_output_bytes =
+            static_cast<std::uint64_t>((est_bps / 8.0) * plan.effective_duration_sec * 1.03);
+    }
+
     // Build readable plan summary for UI & CLI
     std::ostringstream summary;
     if (plan.is_pure_remux) {

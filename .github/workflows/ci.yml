@@ -70,7 +70,7 @@ jobs:
             --load /tmp/f2o_gtest_fixtures/sample_audio.wav \
             --screenshot ci-artifacts/desktop_ui.png
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 440x860x24" \
-            ./build/release/app/Format2Others --smoke-test --width 420 --height 840 --mobile-tab 2 \
+            ./build/release/app/Format2Others --smoke-test --width 420 --height 840 --mobile-tab 3 \
             --load /tmp/ci_song.mp3 \
             --screenshot ci-artifacts/mobile_meta_ui.png
 

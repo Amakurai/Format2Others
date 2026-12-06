@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Format2Others
+Comment=C++20 FFmpeg C API + Qt 6 Audio & Video Format Converter
+Exec=Format2Others
+Icon=format2others
+Terminal=false
+Categories=AudioVideo;Audio;Video;AudioVideoEditing;
+MimeType=video/mp4;video/x-matroska;video/quicktime;video/webm;audio/mpeg;audio/flac;audio/wav;audio/mp4;audio/ogg;

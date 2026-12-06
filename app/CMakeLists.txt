@@ -18,12 +18,20 @@ qt_add_qml_module(Format2Others
     VERSION 1.0
     QML_FILES
         qml/Theme.qml
+        qml/StudioIcon.qml
+        qml/StudioSegmented.qml
+        qml/StudioSwitch.qml
+        qml/StudioSlider.qml
+        qml/StudioComboBox.qml
+        qml/ToastOverlay.qml
         qml/Main.qml
         qml/DropQueuePane.qml
         qml/ConfigPanel.qml
         qml/TrimAndTargetSection.qml
         qml/MetadataCoverEditor.qml
         qml/MobileNavBar.qml
+    RESOURCES
+        resources/app_icon.png
 )
 
 target_include_directories(Format2Others

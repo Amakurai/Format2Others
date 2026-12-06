@@ -61,6 +61,9 @@ TEST(SmartPlannerTest, ForcesTranscodeWhenScalingOrLoudnormEnabled) {
     auto res = f2o::SmartPlanner::plan(media, opts, f2o::CodecCapabilityDetector::detect());
     ASSERT_TRUE(res.is_ok()) << res.error().format();
     EXPECT_FALSE(res.value().is_pure_remux);
+    EXPECT_TRUE(res.value().can_restore_remux);
+    EXPECT_FALSE(res.value().remux_reason.empty());
+    EXPECT_GT(res.value().estimated_output_bytes, 0u);
     EXPECT_EQ(res.value().video_action, f2o::StreamAction::Transcode);
     EXPECT_EQ(res.value().audio_action, f2o::StreamAction::Transcode);
 }

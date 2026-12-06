@@ -45,15 +45,21 @@ public:
         FileNameRole,
         InputPathRole,
         OutputPathRole,
+        OutputFileNameRole,
         MediaSummaryRole,
         DurationSecRole,
+        DurationTextRole,
         HasVideoRole,
         HasAudioRole,
         HasEmbeddedCoverRole,
+        ThumbnailUrlRole,
         InputSizeTextRole,
+        EstimatedSizeTextRole,
         ModeRole,
         TargetContainerRole,
         PlanSummaryRole,
+        RemuxReasonRole,
+        CanRestoreRemuxRole,
         IsRemuxRole,
         PlanValidRole,
         StateRole,
@@ -89,6 +95,7 @@ public:
 
     [[nodiscard]] static QString formatBytes(std::uint64_t bytes);
     [[nodiscard]] static QString formatDuration(double seconds);
+    [[nodiscard]] static QString encodePathBase64Url(const std::filesystem::path& p);
 
 private:
     QVector<UiTaskItem> items_;

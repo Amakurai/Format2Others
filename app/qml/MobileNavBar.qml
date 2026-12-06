@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 
 Rectangle {
@@ -8,9 +7,8 @@ Rectangle {
     property int currentTab: 0
     signal tabSelected(int idx)
 
-    implicitHeight: 58
+    implicitHeight: 62
     color: theme.surface
-    border.width: 0
 
     Rectangle {
         anchors.top: parent.top
@@ -27,9 +25,10 @@ Rectangle {
 
         Repeater {
             model: [
-                { label: "任务队列", badge: "队列" },
-                { label: "格式与参数", badge: "转码" },
-                { label: "标签与封面", badge: "元数据" }
+                { label: "队列", icon: "queue" },
+                { label: "快捷转换", icon: "convert" },
+                { label: "画质裁剪", icon: "sliders" },
+                { label: "封面标签", icon: "disc" }
             ]
 
             delegate: Rectangle {
@@ -39,27 +38,25 @@ Rectangle {
 
                 Layout.fillWidth: true
                 Layout.fillHeight: true
+                Layout.minimumHeight: 46
                 radius: theme.radiusMd
                 color: active ? theme.accentSoft : "transparent"
 
                 ColumnLayout {
                     anchors.centerIn: parent
-                    spacing: 2
-
+                    spacing: 3
+                    StudioIcon {
+                        Layout.alignment: Qt.AlignHCenter
+                        width: 16; height: 16
+                        name: modelData.icon
+                        color: active ? theme.accent : theme.textMuted
+                    }
                     Text {
                         Layout.alignment: Qt.AlignHCenter
                         text: modelData.label
                         color: active ? theme.accent : theme.textSecondary
-                        font.pixelSize: 13
+                        font.pixelSize: 11
                         font.weight: active ? Font.DemiBold : Font.Normal
-                    }
-                    Rectangle {
-                        Layout.alignment: Qt.AlignHCenter
-                        width: active ? 22 : 0
-                        height: 3
-                        radius: 2
-                        color: theme.accent
-                        Behavior on width { NumberAnimation { duration: 150 } }
                     }
                 }
 
