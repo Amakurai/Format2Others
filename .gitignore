@@ -1,0 +1,17 @@
+# Build directories
+build/
+out/
+cmake-build-*/
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+*.swp
+*.swo
+
+# Temporary media / test outputs
+*.f2o_tmp.*
+*.log
+*.2pass*
+tmp/
